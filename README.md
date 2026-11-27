@@ -139,7 +139,7 @@ Start from a preset in the editor, or switch layouts straight from the menu bar 
 Only the Xcode Command Line Tools are needed (Swift 5.7 or later — e.g. CLT 14 on Monterey), not Xcode. If `swift build` fails with older or partial Command Line Tools, the script falls back to plain `swiftc`. On Big Sur / Catalina, where the newest available Swift is older than 5.7, build on a newer Mac (`UNIVERSAL=1 scripts/build-app.sh`) and copy the app over — it runs on macOS 10.15+:
 
 ```bash
-git clone https://github.com/<you>/claude-touchbar.git && cd claude-touchbar
+git clone https://github.com/MarcelBaka/Claude-TouchBar.git && cd Claude-TouchBar
 scripts/build-app.sh --install     # builds, signs ad-hoc, copies to /Applications and launches
 ```
 
