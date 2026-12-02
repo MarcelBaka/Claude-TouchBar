@@ -1,0 +1,70 @@
+name: Release
+
+# Push a tag such as v1.4 to build the app and publish a release.
+# The tag's message becomes the release notes. A manual run only builds
+# and tests: the zip is attached to the run and nothing is published.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check that the tag matches the app version
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Resources/Info.plist)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Resources/Info.plist"
+            exit 1
+          fi
+
+      - name: Test
+        run: swift test
+
+      - name: Build
+        run: |
+          UNIVERSAL=1 scripts/build-app.sh
+          ditto -c -k --keepParent "build/Claude Touch Bar.app" build/Claude.Touch.Bar.zip
+          lipo "build/Claude Touch Bar.app/Contents/MacOS/ClaudeTouchBar" -verify_arch arm64 x86_64
+          codesign --verify --deep "build/Claude Touch Bar.app"
+          shasum -a 256 build/Claude.Touch.Bar.zip
+
+      - name: Attach the zip to this run
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Claude.Touch.Bar
+          path: build/Claude.Touch.Bar.zip
+          if-no-files-found: error
+
+      - name: Publish release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # checkout fetches the tagged commit only; get the annotated tag for its message
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git for-each-ref --format='%(contents)' "refs/tags/$GITHUB_REF_NAME" > notes.md
+          cat >> notes.md <<'NOTES'
+
+          ## Install
+          1. Download `Claude.Touch.Bar.zip` below, unzip, and move the app to `/Applications`.
+          2. The app is ad-hoc signed, not notarized, so clear the quarantine flag on first launch:
+             ```bash
+             xattr -dr com.apple.quarantine "/Applications/Claude Touch Bar.app"
+             ```
+          3. Open it, click ✳ in the menu bar and choose **Connect to Claude Code…**
+
+          Based on [dawiddrzewiecki/Claude-TouchBar](https://github.com/dawiddrzewiecki/Claude-TouchBar) (MIT).
+          NOTES
+          gh release create "$GITHUB_REF_NAME" build/Claude.Touch.Bar.zip \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
