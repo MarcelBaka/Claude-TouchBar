@@ -13,6 +13,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var clockInterval: TimeInterval = 0
     private var offlineWork: DispatchWorkItem?
     private var customizer: CustomizeWindow?
+    private var antygravityObservers: [NSObjectProtocol] = []
+    private static let antygravityBundleID = "com.antygravitytouchbar.app"
+
+    private var antygravityRunning: Bool {
+        NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == Self.antygravityBundleID }
+    }
 
     private var barViews: [BarView] { [presenter.barView] + (preview.map { [$0.barView] } ?? []) }
 
@@ -24,13 +30,32 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         presenter.onTrayTap = { [weak self] in self?.toggleTouchBar() }
 
         presenter.showControlStrip = settings.showControlStrip
+        presenter.antygravityCoexists = antygravityRunning
         if presenter.isAvailable {
             presenter.barView.exitsToSystemBar = true
             presenter.install()
-            presenter.present()
+            if !antygravityRunning {
+                presenter.present()
+            }
         } else {
             showPreview(true)
         }
+
+        let wnc = NSWorkspace.shared.notificationCenter
+        antygravityObservers = [
+            wnc.addObserver(forName: NSWorkspace.didLaunchApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                guard let self, app?.bundleIdentifier == Self.antygravityBundleID else { return }
+                self.presenter.antygravityCoexists = true
+                if self.presenter.isPresented { self.presenter.refreshPlacement() }
+            },
+            wnc.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                guard let self, app?.bundleIdentifier == Self.antygravityBundleID else { return }
+                self.presenter.antygravityCoexists = false
+                if self.presenter.isPresented { self.presenter.refreshPlacement() }
+            },
+        ]
 
         monitor.window = settings.limit
         mock.window = settings.limit
@@ -72,6 +97,8 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         clock?.cancel()
         monitor.stop()
         mock.stop()
+        for o in antygravityObservers { NSWorkspace.shared.notificationCenter.removeObserver(o) }
+        antygravityObservers.removeAll()
         presenter.uninstall()
     }
 
@@ -104,9 +131,12 @@ final class AppController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateClock()
 
         if presenter.isAvailable {
+            // When Antygravity Touch Bar is running, stay in the Control Strip beside it instead of covering its bar.
+            // Antygravity renders Claude's live status & Allow/Deny buttons inline; tapping Claude's Control Strip icon opens Claude at 692pt.
+            let coexisting = presenter.antygravityCoexists
             let startedWorking = new.phase == .working && old.phase != .working && settings.autoPresent
             let needsUser = new.phase.needsUser && !old.phase.needsUser && settings.presentOnRequest
-            if (startedWorking || needsUser) && !presenter.isVisible { presenter.present() }
+            if !coexisting && (startedWorking || needsUser) && !presenter.isVisible { presenter.present() }
             offlineWork?.cancel()
             if new.phase == .offline && settings.hideWhenOffline {
                 let work = DispatchWorkItem { [weak self] in

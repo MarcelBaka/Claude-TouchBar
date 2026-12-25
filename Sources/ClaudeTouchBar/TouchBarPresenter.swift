@@ -11,13 +11,18 @@ final class TouchBarPresenter: NSObject, NSTouchBarDelegate {
     private var trayItem: NSCustomTouchBarItem?
     private(set) var isPresented = false
     var showControlStrip = false { didSet { applyWidth() } }
+    var antygravityCoexists = false { didSet { if oldValue != antygravityCoexists { applyWidth() } } }
     private var preferredWidth: NSLayoutConstraint?
     private var maxWidth: NSLayoutConstraint?
 
-    private var targetWidth: CGFloat { showControlStrip ? 750 : 1000 }
+    var effectiveShowControlStrip: Bool { showControlStrip || antygravityCoexists }
+    private var targetWidth: CGFloat {
+        if !effectiveShowControlStrip { return 1000 }
+        return antygravityCoexists ? 692 : 750
+    }
 
     private func applyWidth() {
-        touchBar.principalItemIdentifier = showControlStrip ? nil : Self.barItemID
+        touchBar.principalItemIdentifier = effectiveShowControlStrip ? nil : Self.barItemID
         preferredWidth?.constant = targetWidth
         maxWidth?.constant = targetWidth
         barView.needsLayout = true
@@ -72,11 +77,12 @@ final class TouchBarPresenter: NSObject, NSTouchBarDelegate {
 
     func present() {
         guard isAvailable, let (sel, fn) = classMethod(NSTouchBar.self, "presentSystemModalTouchBar:placement:systemTrayItemIdentifier:", as: PresentFn.self) else { return }
-        fn(NSTouchBar.self, sel, touchBar, showControlStrip ? 0 : 1, Self.trayItemID.rawValue as NSString)
+        fn(NSTouchBar.self, sel, touchBar, effectiveShowControlStrip ? 0 : 1, Self.trayItemID.rawValue as NSString)
         isPresented = true
     }
 
     func refreshPlacement() {
+        applyWidth()
         guard isAvailable, isPresented else { return }
         if let (sel, fn) = classMethod(NSTouchBar.self, "dismissSystemModalTouchBar:", as: TouchBarFn.self) {
             fn(NSTouchBar.self, sel, touchBar)
